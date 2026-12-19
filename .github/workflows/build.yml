@@ -27,37 +27,57 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Find and extract project ZIP
+      - name: Extract project ZIP
         shell: bash
         run: |
-          echo "Searching for ZIP file..."
-          find . -type f -iname "*.zip"
-
           ZIP_FILE=$(find . -maxdepth 1 -type f -iname "*.zip" | head -n 1)
-
           if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: No ZIP file found in repository root."
+            echo "ZIP file not found"
             ls -la
             exit 1
           fi
-
-          echo "Extracting: $ZIP_FILE"
+          mkdir extracted
           unzip -o "$ZIP_FILE" -d extracted
-
-          echo "Searching for Gradle project..."
           PROJECT_DIR=$(find extracted -name settings.gradle.kts -printf '%h\n' | head -n 1)
-
           if [ -z "$PROJECT_DIR" ]; then
-            echo "ERROR: settings.gradle.kts not found in ZIP."
-            find extracted -maxdepth 4 -type f
+            echo "Gradle project not found in ZIP"
             exit 1
           fi
-
-          echo "Project directory: $PROJECT_DIR"
           cp -a "$PROJECT_DIR"/. .
-          ls -la
 
-      - name: Build Debug APK
+      - name: Fix Java and Kotlin JVM targets
+        shell: bash
+        run: |
+          python3 <<'PY'
+          from pathlib import Path
+
+          p = Path("app/build.gradle.kts")
+          if not p.exists():
+              raise SystemExit("app/build.gradle.kts not found")
+
+          s = p.read_text()
+
+          if "sourceCompatibility" not in s:
+              marker = "    buildFeatures {"
+              patch = """    compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+
+          """
+              if marker not in s:
+                  raise SystemExit("Could not find buildFeatures block")
+              s = s.replace(marker, patch + marker, 1)
+
+          p.write_text(s)
+          print("Java and Kotlin targets configured for JVM 17")
+          PY
+
+      - name: Build APK
         run: gradle --no-daemon assembleDebug
 
       - name: Upload APK

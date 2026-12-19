@@ -36,16 +36,19 @@ jobs:
             ls -la
             exit 1
           fi
+
           mkdir extracted
           unzip -o "$ZIP_FILE" -d extracted
+
           PROJECT_DIR=$(find extracted -name settings.gradle.kts -printf '%h\n' | head -n 1)
           if [ -z "$PROJECT_DIR" ]; then
-            echo "Gradle project not found in ZIP"
+            echo "Gradle project not found"
             exit 1
           fi
+
           cp -a "$PROJECT_DIR"/. .
 
-      - name: Fix Java and Kotlin JVM targets
+      - name: Fix Kotlin and Java configuration
         shell: bash
         run: |
           python3 <<'PY'
@@ -70,11 +73,26 @@ jobs:
 
           """
               if marker not in s:
-                  raise SystemExit("Could not find buildFeatures block")
+                  raise SystemExit("Cannot find buildFeatures")
               s = s.replace(marker, patch + marker, 1)
 
           p.write_text(s)
-          print("Java and Kotlin targets configured for JVM 17")
+
+          p = Path("app/src/main/java/com/yacine/weeklyrewards/MainActivity.kt")
+          if not p.exists():
+              raise SystemExit("MainActivity.kt not found")
+
+          s = p.read_text()
+          target = "@Composable\nfun WeeklyRewardsApp()"
+          replacement = "@OptIn(ExperimentalMaterial3Api::class)\n@Composable\nfun WeeklyRewardsApp()"
+
+          if target in s:
+              s = s.replace(target, replacement, 1)
+          elif "@OptIn(ExperimentalMaterial3Api::class)" not in s:
+              raise SystemExit("Could not locate WeeklyRewardsApp composable")
+
+          p.write_text(s)
+          print("Java/Kotlin and Material3 configuration fixed.")
           PY
 
       - name: Build APK
